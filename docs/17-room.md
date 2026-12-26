@@ -69,7 +69,7 @@ interface NoteDao {
     @Query("SELECT * FROM notes WHERE id = :id")
     fun observe(id: Long): Flow<NoteEntity?>
 
-    @Query("SELECT * FROM notes WHERE title LIKE '%' || :text || '%' ORDER BY title")
+    @Query("SELECT * FROM notes WHERE instr(lower(title), lower(:text)) > 0 ORDER BY title")
     suspend fun search(text: String): List<NoteEntity>
 
     @Insert
@@ -97,7 +97,7 @@ fun openDatabase(context: Context): NotesDatabase =
 ```
 
 - **`suspend`** for a single answer, **`Flow`** for one that's kept up to date. All are safe to call on the main thread.
-- **Parameters** are bound by name, `:id`. There's no way to inject SQL.
+- **Parameters** are bound by name, `:id`. There's no way to inject SQL. But in a `LIKE`, a `%` or `_` that the user types still counts as a wildcard, which is why `search` uses `instr`. (`lower` only handles ASCII letters, as `LIKE` does.)
 - A typo in a column's name is a *build* error.
 - **`BundledSQLiteDriver`** ships a recent SQLite with your app, the same on every device. `AndroidSQLiteDriver` uses the system's, which is smaller and older.
 
@@ -116,6 +116,7 @@ dao.upsert(NoteEntity(id, "Buy oat milk"))
 dao.observe(id).first()?.title                       // => "Buy oat milk"
 
 dao.search("oat").size                               // => 1
+dao.search("%").size                                 // => 0
 dao.setDone(99, true)                                // => 0
 dao.insert(NoteEntity(id, "again"))                  // Throws: SQLException: Error code: 1555
 ```
@@ -274,7 +275,7 @@ Pass it to the builder with `addMigrations(MIGRATION_2_3)`.
 
 - Index the columns you filter and sort by. `EXPLAIN QUERY PLAN` in Android Studio's *Database Inspector* shows whether an index is used.
 - Insert many rows in one call or one transaction. A thousand single inserts are a thousand transactions.
-- For full-text search there's `@Fts5`. `LIKE '%text%'` reads the whole table, which is fine for a few thousand rows.
+- For full-text search there's `@Fts5`. `instr` and `LIKE '%text%'` read the whole table, which is fine for a few thousand rows.
 - Don't put images in the database. Store files, and keep the path.
 
 ---

@@ -19,16 +19,16 @@ It creates and stores keys in secure hardware. Your app gets a *handle*: it can 
 ```kotlin
 class SecretBox(private val alias: String) {
 
-    private fun key(): SecretKey {
+    private fun key(): SecretKey = synchronized(lock) {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        (store.getKey(alias, null) as SecretKey?)?.let { return it }
+        (store.getKey(alias, null) as SecretKey?)?.let { return@synchronized it }
 
         val spec = KeyGenParameterSpec.Builder(alias, PURPOSE_ENCRYPT or PURPOSE_DECRYPT)
             .setBlockModes(BLOCK_MODE_GCM)
             .setEncryptionPaddings(ENCRYPTION_PADDING_NONE)
             .setKeySize(256)
             .build()
-        return KeyGenerator.getInstance("AES", "AndroidKeyStore").apply { init(spec) }.generateKey()
+        KeyGenerator.getInstance("AES", "AndroidKeyStore").apply { init(spec) }.generateKey()
     }
 
     fun seal(plain: ByteArray): ByteArray {
@@ -42,10 +42,13 @@ class SecretBox(private val alias: String) {
         cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, sealed, 0, 12))
         return cipher.doFinal(sealed, 12, sealed.size - 12)
     }
+
+    private companion object { val lock = Any() }      // shared by all instances
 }
 ```
 
 - **AES-GCM** encrypts, and notices any change to the data. The 12 bytes in front are the nonce. The Keystore creates a new one each time, and refuses one of yours.
+- **The lock** matters on first use. Without it, two threads could both find no key and create one each. The second replaces the first, and what was encrypted with the first is lost.
 - Store the result in a file or a DataStore. To encrypt a whole DataStore, wrap its serializer.
 - It's slow, some milliseconds per call, and blocks. Use `Dispatchers.Default`, and don't encrypt row by row. For large data, encrypt an ordinary AES key with it, and the data with that.
 
@@ -149,12 +152,21 @@ Store the session token that you get encrypted, with `SecretBox`.
 fun SecureScreen(content: @Composable () -> Unit) {
     val window = LocalActivity.current?.window
     DisposableEffect(window) {
-        window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        onDispose { window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
+        val users = window?.let { secureUsers.merge(it, 1, Int::plus) }
+        if (users == 1) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        onDispose {
+            if (window != null && secureUsers.merge(window, -1) { a, b -> (a + b).takeIf { it > 0 } } == null) {
+                window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            }
+        }
     }
     content()
 }
+
+private val secureUsers = java.util.WeakHashMap<Window, Int>()      // main thread only
 ```
+
+The flag belongs to the window, not to the screen. During a transition two screens are shown at once, and the one that leaves must not clear the flag for the one that arrives. That's why the users are counted.
 
 `FLAG_SECURE` prevents screenshots, recordings and the preview in the recents list. Use it for passwords and payment data. On everything else it only annoys people.
 

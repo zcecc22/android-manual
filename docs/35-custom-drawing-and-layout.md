@@ -143,17 +143,33 @@ If the *content* depends on the size, there's `SubcomposeLayout`, which `BoxWith
 A modifier function that isn't a composable can't `remember`. For anything with state, coroutines or access to the theme, write a `Modifier.Node`, a small class that lives as long as the element:
 
 ```kotlin
-private class PressScaleNode(var pressedScale: Float) : DelegatingNode(), LayoutModifierNode {
+private class PressScaleNode(
+    private var interactions: InteractionSource,
+    var pressedScale: Float,
+) : Modifier.Node(), LayoutModifierNode {
     private val scale = Animatable(1f)
+    private var job: Job? = null
 
-    init {
-        delegate(SuspendingPointerInputModifierNode {
-            detectTapGestures(onPress = {
-                coroutineScope.launch { scale.animateTo(pressedScale) }
-                tryAwaitRelease()
-                coroutineScope.launch { scale.animateTo(1f) }
-            })
-        })
+    override fun onAttach() = observe()
+
+    fun update(newInteractions: InteractionSource, newScale: Float) {
+        pressedScale = newScale
+        if (newInteractions != interactions) {
+            interactions = newInteractions
+            observe()
+        }
+    }
+
+    private fun observe() {
+        job?.cancel()
+        job = coroutineScope.launch {
+            interactions.interactions.collectLatest { interaction ->
+                when (interaction) {
+                    is PressInteraction.Press -> scale.animateTo(pressedScale)
+                    is PressInteraction.Release, is PressInteraction.Cancel -> scale.animateTo(1f)
+                }
+            }
+        }
     }
 
     override fun MeasureScope.measure(measurable: Measurable, constraints: Constraints): MeasureResult {
@@ -164,15 +180,31 @@ private class PressScaleNode(var pressedScale: Float) : DelegatingNode(), Layout
     }
 }
 
-private data class PressScaleElement(val pressedScale: Float) : ModifierNodeElement<PressScaleNode>() {
-    override fun create() = PressScaleNode(pressedScale)
-    override fun update(node: PressScaleNode) { node.pressedScale = pressedScale }
+private data class PressScaleElement(
+    val interactions: InteractionSource,
+    val pressedScale: Float,
+) : ModifierNodeElement<PressScaleNode>() {
+    override fun create() = PressScaleNode(interactions, pressedScale)
+    override fun update(node: PressScaleNode) = node.update(interactions, pressedScale)
 }
 
-fun Modifier.pressScale(pressedScale: Float = 0.95f): Modifier = this then PressScaleElement(pressedScale)
+fun Modifier.pressScale(interactions: InteractionSource, pressedScale: Float = 0.95f): Modifier =
+    this then PressScaleElement(interactions, pressedScale)
+
+@Composable
+fun PressableCard(onClick: () -> Unit, content: @Composable () -> Unit) {
+    val interactions = remember { MutableInteractionSource() }
+    Box(
+        Modifier
+            .pressScale(interactions)
+            .clickable(interactions, indication = ripple(), onClick = onClick),
+    ) { content() }
+}
 ```
 
 The *element* is a cheap description that's created at each recomposition and compared, which is why it's a data class. The *node* stays.
+
+> ⚠️ **Gotcha:** The modifier listens to the *interactions* that `clickable` reports, and doesn't look at touches itself. A second gesture detector, such as `detectTapGestures`, competes with `clickable`: whichever is further inside consumes the touch, and the other one never hears of it.
 
 > **In older code** you'll see `Modifier.composed { }` for this. It's slower, and no longer recommended.
 

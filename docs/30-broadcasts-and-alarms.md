@@ -95,6 +95,16 @@ There are about ten seconds, then an ANR. For anything longer, start a worker (c
 
 ## A reminder
 
+The permission and the receiver have to be in the manifest. Without the first, `canScheduleExactAlarms()` is always `false`. Without the second, the alarm goes off and nothing happens, with no error:
+
+```xml
+<uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+
+<application>
+    <receiver android:name=".ReminderReceiver" android:exported="false" />
+</application>
+```
+
 ```kotlin
 class ReminderScheduler(private val context: Context) {
     private val alarms = context.getSystemService<AlarmManager>()!!
@@ -126,7 +136,7 @@ class ReminderReceiver : BroadcastReceiver() {
 }
 ```
 
-It falls back to the inexact version when the permission is missing. To let the user grant it, open `Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM`, and explain before why.
+It falls back to the inexact version when the permission is missing. To let the user grant it, open `Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM`, and explain before why. When they do, the system sends the broadcast `ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED`, and you can set the alarms again.
 
 - **`RTC_WAKEUP`** goes by the clock on the wall and wakes the device. **`ELAPSED_REALTIME_WAKEUP`** counts from boot, for "in 20 minutes", and doesn't care if the clock is changed.
 - To cancel, you need an equal pending intent: same class, data and request code.

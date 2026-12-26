@@ -77,11 +77,14 @@ class RecordingService : LifecycleService() {
         return START_NOT_STICKY
     }
 
+    private var recording: Job? = null
+
     private fun begin() {
         ServiceCompat.startForeground(
             this, NOTIFICATION_ID, recordingNotification(this), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE,
         )
-        lifecycleScope.launch { record() }
+        if (recording?.isActive == true) return       // started twice
+        recording = lifecycleScope.launch { record() }
         running.value = true
     }
 
@@ -108,6 +111,7 @@ class RecordingService : LifecycleService() {
 
 - `LifecycleService`, from `lifecycle-service`, provides a `lifecycleScope`.
 - After `startForegroundService` you have **a few seconds** to call `startForeground`. Miss it, and the app crashes. So do it first, before anything that might take time or return early.
+- `onStartCommand` runs for *every* start, on the same instance. Without the check in `begin`, a second tap would start a second recording.
 - `START_NOT_STICKY` says not to restart the service after the process was killed. With `START_STICKY` it comes back, with a `null` intent.
 
 The `ACTION_STOP` branch above gets by without `startForeground` only because it's sent to a service that's already running.
@@ -121,14 +125,19 @@ The `ACTION_STOP` branch above gets by without `startForeground` only because it
 For `microphone`, `camera` and `location` it's stricter: even with an exception, these can't be started from the background, since their permissions hold only while the app is in use.
 
 ```kotlin
-fun startRecording(context: Context): Boolean =
-    try {
+fun startRecording(context: Context): Boolean {
+    val allowed = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO)
+    if (allowed != PackageManager.PERMISSION_GRANTED) return false       // ask for it first, chapter 24
+    return try {
         RecordingService.start(context)
         true
     } catch (e: ForegroundServiceStartNotAllowedException) {
         false                        // show a notification that the user can tap on instead
     }
+}
 ```
+
+Without the permission, it's the `startForeground` call *inside the service* that throws a `SecurityException`. A `try` around the start doesn't catch that, and the app crashes. So check before.
 
 > ⚠️ **Gotcha:** `checkSelfPermission` says *granted* even in the background, and the start fails nevertheless with a `SecurityException`. Start such services from a visible activity.
 

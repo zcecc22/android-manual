@@ -42,8 +42,8 @@ fun NotesNavigation() {
         entryProvider = entryProvider {
             entry<NoteList> {
                 ListScreen(
-                    onOpen = { id -> backStack.add(NoteDetail(id)) },
-                    onSettings = { backStack.add(Settings) },
+                    onOpen = { id -> backStack.navigate(NoteDetail(id)) },
+                    onSettings = { backStack.navigate(Settings) },
                 )
             }
             entry<NoteDetail> { key ->
@@ -55,6 +55,7 @@ fun NotesNavigation() {
 }
 ```
 
+- **`navigate`** and **`goBack`** are small functions of our own, from the next section. They guard against double taps.
 - **`rememberNavBackStack`** saves the list. It survives rotation and process death, which is why the keys must be `@Serializable` and implement `NavKey`.
 - **`entryProvider`** maps each type of key to its content. A key without an entry throws.
 - **The decorators** give each entry its own saved state and its own view model store. The first is a default and has to be repeated if you pass a list.
@@ -172,7 +173,7 @@ fun TabbedApp() {
                 rememberViewModelStoreNavEntryDecorator(),
             ),
             entryProvider = entryProvider {
-                entry<NoteList> { ListScreen(onOpen = { home.add(NoteDetail(it)) }, onSettings = { tab = 1 }) }
+                entry<NoteList> { ListScreen(onOpen = { home.navigate(NoteDetail(it)) }, onSettings = { tab = 1 }) }
                 entry<NoteDetail> { DetailScreen(it.id, onClose = { home.goBack() }) }
                 entry<Settings> { Text("Settings") }
             },

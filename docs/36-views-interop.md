@@ -64,7 +64,11 @@ fun HelpPage(url: String, modifier: Modifier = Modifier) {
                 webViewClient = object : WebViewClient() {
                     override fun shouldOverrideUrlLoading(v: WebView, request: WebResourceRequest): Boolean {
                         if (request.url.host == "help.example.com") return false
-                        context.startActivity(Intent(Intent.ACTION_VIEW, request.url))
+                        try {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, request.url))
+                        } catch (e: ActivityNotFoundException) {
+                            Log.w("HelpPage", "no app for this link", e)
+                        }
                         return true                       // everything else goes to the browser
                     }
                     override fun doUpdateVisitedHistory(v: WebView, url: String?, isReload: Boolean) {

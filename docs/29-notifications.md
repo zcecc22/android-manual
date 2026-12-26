@@ -130,6 +130,8 @@ fun doneAction(context: Context, id: Long): NotificationCompat.Action {
 }
 ```
 
+It has to be declared as well: `<receiver android:name=".DoneReceiver" android:exported="false" />`.
+
 `goAsync()` keeps the receiver alive after `onReceive` has returned, for up to ten seconds (chapter 30).
 
 A receiver must not start an activity from a notification. If the action opens a screen, use `PendingIntent.getActivity` straight away.
