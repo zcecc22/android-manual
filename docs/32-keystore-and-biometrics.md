@@ -19,27 +19,29 @@ It creates and stores keys in secure hardware. Your app gets a *handle*: it can 
 ```kotlin
 class SecretBox(private val alias: String) {
 
-    private fun key(): SecretKey = synchronized(lock) {
+    private val key: SecretKey by lazy { synchronized(lock) { loadOrCreate() } }
+
+    private fun loadOrCreate(): SecretKey {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        (store.getKey(alias, null) as SecretKey?)?.let { return@synchronized it }
+        (store.getKey(alias, null) as SecretKey?)?.let { return it }
 
         val spec = KeyGenParameterSpec.Builder(alias, PURPOSE_ENCRYPT or PURPOSE_DECRYPT)
             .setBlockModes(BLOCK_MODE_GCM)
             .setEncryptionPaddings(ENCRYPTION_PADDING_NONE)
             .setKeySize(256)
             .build()
-        KeyGenerator.getInstance("AES", "AndroidKeyStore").apply { init(spec) }.generateKey()
+        return KeyGenerator.getInstance("AES", "AndroidKeyStore").apply { init(spec) }.generateKey()
     }
 
     fun seal(plain: ByteArray): ByteArray {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, key())
+        cipher.init(Cipher.ENCRYPT_MODE, key)
         return cipher.iv + cipher.doFinal(plain)
     }
 
     fun open(sealed: ByteArray): ByteArray {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, sealed, 0, 12))
+        cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, sealed, 0, 12))
         return cipher.doFinal(sealed, 12, sealed.size - 12)
     }
 
@@ -48,6 +50,7 @@ class SecretBox(private val alias: String) {
 ```
 
 - **AES-GCM** encrypts, and notices any change to the data. The 12 bytes in front are the nonce. The Keystore creates a new one each time, and refuses one of yours.
+- **`by lazy`** looks the key up once per `SecretBox`, so keep one instance in the container (chapter 20). What it holds is only a handle. The key itself never leaves the Keystore.
 - **The lock** matters on first use. Without it, two threads could both find no key and create one each. The second replaces the first, and what was encrypted with the first is lost.
 - Store the result in a file or a DataStore. To encrypt a whole DataStore, wrap its serializer.
 - It's slow, some milliseconds per call, and blocks. Use `Dispatchers.Default`, and don't encrypt row by row. For large data, encrypt an ordinary AES key with it, and the data with that.

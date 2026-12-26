@@ -1,0 +1,13 @@
+import androidx.room3.*
+import androidx.room3.Entity
+import androidx.room3.Index
+import androidx.room3.Query
+import androidx.room3.Insert
+import androidx.room3.Transaction
+import androidx.room3.Embedded
+import androidx.room3.Database
+import androidx.room3.migration.Migration
+import androidx.sqlite.*
+import androidx.sqlite.driver.bundled.BundledSQLiteDriver
+//!skip autoMigrations
+//!top MIGRATION_2_3

@@ -165,6 +165,8 @@ fun EdgeToEdgeList(notes: List<String>) {
 }
 ```
 
+(These are plain strings. A list of real notes gets a `key`, as in chapter 11.)
+
 `consumeWindowInsets` tells the elements inside that this space has been dealt with. Without it, an `imePadding()` further in counts the navigation bar twice.
 
 > ⚠️ **Gotcha:** A `Modifier.safeDrawingPadding()` around the whole app is the quick fix, and looks like it: empty stripes at the top and bottom.

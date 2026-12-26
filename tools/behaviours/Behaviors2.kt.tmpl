@@ -1,0 +1,136 @@
+package hand
+import android.app.*
+import android.content.*
+import android.net.Uri
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.StateRestorationTester
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.unit.*
+import androidx.compose.ui.layout.*
+import androidx.core.net.toUri
+import androidx.lifecycle.*
+import androidx.test.core.app.*
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.work.*
+import androidx.work.testing.*
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.test.*
+import org.junit.*
+import org.junit.runner.RunWith
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+@RunWith(AndroidJUnit4::class)
+class Behaviors2 {
+    @get:Rule val rule = createComposeRule()
+    val ctx: Context get() = ApplicationProvider.getApplicationContext()
+    fun out(s: Any?) = java.io.File("@OUT@").appendText("$s\n")
+
+    @Test fun ch12vm() = runTest {
+        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+        val repo = @{12:FakeNotes}(listOf(@{12s:Note}(1, "Milk"), @{12s:Note}(2, "Bread")))
+        val vm = @{12:NotesViewModel}(repo, SavedStateHandle())
+        out("12 initial ${vm.state.value}")
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.state.collect() }
+        out("12 ready ${vm.state.value}"); vm.onQueryChange("Br"); out("12 query ${vm.state.value}")
+        vm.onDelete(2); out("12 delete ${vm.state.value} ${repo.deleted}"); vm.onMessageShown(); out("12 shown ${vm.state.value}")
+        Dispatchers.resetMain()
+    }
+    @Test fun ch15save() = runTest {
+        val app = CoroutineScope(Dispatchers.Default); var done = false
+        val w = @{15:NoteWriter}(object : @{15:NoteDao} { override suspend fun insert(text: String) { withContext(Dispatchers.Default) { delay(100) }; done = true } }, app)
+        val j = launch { w.save("x") }; runCurrent(); j.cancelAndJoin(); withContext(Dispatchers.Default) { delay(300) }; out("15 write survives cancel: $done")
+    }
+    @Test fun ch16toast() {
+        var gone = 0; rule.mainClock.autoAdvance = false; var msg by mutableStateOf("a")
+        rule.setContent { @{16:Toast}(msg) { gone++ } }
+        rule.mainClock.advanceTimeBy(2000); msg = "b"; androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications(); rule.mainClock.advanceTimeBy(2000); val g1 = gone; rule.mainClock.advanceTimeBy(1500); out("16 restart: $g1 then $gone")
+    }
+    @Test fun ch17flowAndCascade() = runTest {
+        val q = @{17:NotesDatabase}::class
+        val db = androidx.room3.Room.inMemoryDatabaseBuilder<@{17:NotesDatabase}>(ctx).setDriver(androidx.sqlite.driver.bundled.BundledSQLiteDriver()).build()
+        val seen = mutableListOf<Int>(); val j = launch(Dispatchers.Default) { db.notes().observeAll().collect { seen += it.size } }
+        withContext(Dispatchers.Default) { delay(200); db.notes().insert(@{17:NoteEntity}(title = "a")); delay(200); db.notes().setDone(1, true); delay(200) }
+        j.cancel(); out("17 flow emits: $seen"); db.close()
+    }
+    @Test fun ch25links() {
+        val i = Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_TEXT, "hi")
+        out("25 send: ${with(@{25p:x}) { i.toD() }}")
+    }
+    @Test fun ch27worker() = runBlocking {
+        val ok = TestListenableWorkerBuilder<@{27:UploadWorker}>(ctx, inputData = workDataOf("note_id" to 5L)).build().doWork()
+        ch27.side.fail = true
+        val r = TestListenableWorkerBuilder<@{27:UploadWorker}>(ctx, inputData = workDataOf("note_id" to 5L)).build().doWork()
+        val f = TestListenableWorkerBuilder<@{27:UploadWorker}>(ctx, inputData = workDataOf("note_id" to 5L), runAttemptCount = 5).build().doWork()
+        val n = TestListenableWorkerBuilder<@{27:UploadWorker}>(ctx).build().doWork(); ch27.side.fail = false
+        out("27 $ok $r $f $n")
+        WorkManagerTestInitHelper.initializeTestWorkManager(ctx); @{27:SyncWorker}(ctx, null)
+        out("27 periodic min: ${PeriodicWorkRequest.MIN_PERIODIC_INTERVAL_MILLIS / 60000}, data ${Data.MAX_DATA_BYTES}")
+    }
+    @Test fun ch29notify() {
+        shadowOf(ctx as Application).grantPermissions("android.permission.POST_NOTIFICATIONS")
+        @{29:Channels}.create(ctx); @{29f:showReminder}(ctx, 1, "one"); @{29f:showReminder}(ctx, 2, "two")
+        val nm = ctx.getSystemService(NotificationManager::class.java); val s = shadowOf(nm).allNotifications
+        out("29 count ${s.size} uris ${s.map { shadowOf(it.contentIntent).savedIntent.data }} channels ${nm.notificationChannels.map { it.id }}")
+    }
+    @Test fun ch30alarm() {
+        val sch = @{30:ReminderScheduler}(ctx); sch.schedule(1, java.time.Instant.now().plusSeconds(3600)); sch.schedule(2, java.time.Instant.now().plusSeconds(7200))
+        val am = ctx.getSystemService(AlarmManager::class.java); val a = shadowOf(am).scheduledAlarms.size; sch.cancel(1); out("30 alarms $a then ${shadowOf(am).scheduledAlarms.size}")
+    }
+    @Test @Config(qualifiers = "w1000dp-h800dp") fun ch33wide() {
+        rule.setContent { @{33:ListDetailApp}() }; val p = rule.onAllNodesWithText("Choose a note").fetchSemanticsNodes().size
+        rule.onNodeWithText("open").performClick(); rule.waitForIdle()
+        out("33 wide placeholder=$p list=${rule.onAllNodesWithText("open").fetchSemanticsNodes().size} detail=${rule.onAllNodesWithText("Note 1").fetchSemanticsNodes().size}")
+    }
+    @Test @Config(qualifiers = "w400dp-h800dp") fun ch33narrow() {
+        rule.setContent { @{33:ListDetailApp}() }; rule.onNodeWithText("open").performClick(); rule.waitForIdle()
+        out("33 narrow list=${rule.onAllNodesWithText("open").fetchSemanticsNodes().size} detail=${rule.onAllNodesWithText("Note 1").fetchSemanticsNodes().size}")
+    }
+    @Test fun ch33suite() { rule.setContent { @{33:AdaptiveApp}() }; rule.onNodeWithText("Search").performClick(); rule.onNodeWithText("This is Search").assertExists(); out("33 suite ok") }
+    @Test fun ch34() {
+        var c by mutableStateOf(1); rule.setContent { Column { @{34:AnimatedCounter}(c); @{34:PhotoZoom}(); @{34:DragBox}(); @{34:Expandable}(true) } }
+        c = 2; rule.waitForIdle(); rule.onNodeWithText("2").assertExists(); rule.onNodeWithText("1").assertDoesNotExist(); out("34 ok")
+    }
+    @Test fun ch35() {
+        val d = @{35p:x}
+        rule.setContent { Column { @{35:BarChart}(listOf(1f, 3f)); @{35:Gauge}(.4f); @{35:StaggeredColumns}(2) { repeat(5) { Text("i$it", d.m(Modifier).height((20 * (it + 1)).dp).semantics { contentDescription = "c$it" }) } } } }
+        fun b(i: Int) = rule.onNodeWithContentDescription("c$i").getUnclippedBoundsInRoot()
+        out("35 staggered left ${(0..4).map { b(it).left.value.toInt() }} top ${(0..4).map { (b(it).top - b(0).top).value.toInt() }}")
+        rule.onNodeWithContentDescription("c0").performClick(); rule.waitForIdle()
+    }
+    @Test fun ch36() { rule.setContent { Column { @{36:HtmlText}("<b>x</b>"); @{36:HelpPage}("https://help.example.com/a", Modifier.height(100.dp)) } }; rule.waitForIdle(); out("36 ok") }
+    @Test fun ch11editor() {
+        val saved = mutableListOf<String>(); val t = StateRestorationTester(rule); t.setContent { @{11:Editor}({ saved += it }) }
+        rule.onNodeWithText("Title").performTextInput("x".repeat(100)); t.emulateSavedInstanceStateRestore(); rule.onNodeWithText("Save").performClick(); out("11 saved length ${saved.first().length}")
+    }
+    @Test fun ch11search() {
+        val q = mutableListOf<String>(); rule.setContent { @{11:SearchField}({ q += it }) }
+        rule.onNodeWithText("Search").performTextInput("a"); rule.onNodeWithText("Search").performTextInput("b"); rule.waitForIdle(); rule.mainClock.advanceTimeBy(1000); rule.waitForIdle(); rule.mainClock.advanceTimeBy(1000); rule.waitForIdle(); out("11 searches $q")
+    }
+    @Test fun ch09nokey() {
+        out("09 log ok"); var on by mutableStateOf(false); val seen = mutableListOf<Int>()
+        rule.setContent { if (!on) { var n by androidx.compose.runtime.saveable.rememberSaveable { mutableIntStateOf(0) }; seen += n; Button({ n++ }) { Text("n") } } }
+        rule.onNodeWithText("n").performClick(); rule.waitForIdle(); on = true; rule.waitForIdle(); on = false; rule.waitForIdle(); out("09 saveable after leaving: $seen")
+    }
+    fun secureFlag(w: android.view.Window?) = (w!!.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_SECURE) != 0
+    @Test fun fixSecure() { var one by mutableStateOf(true); var two by mutableStateOf(false); var w: android.view.Window? = null
+        rule.setContent { w = androidx.activity.compose.LocalActivity.current?.window; if (one) @{32:SecureScreen} { Text("1") }; if (two) @{32:SecureScreen} { Text("2") } }
+        rule.waitForIdle(); assertTrue(secureFlag(w)); two = true; rule.waitForIdle(); one = false; rule.waitForIdle(); assertTrue(secureFlag(w)); two = false; rule.waitForIdle(); assertTrue(!secureFlag(w)); out("fix secure ok") }
+    @Test fun fixPress() { var n = 0; var c: androidx.compose.ui.layout.LayoutCoordinates? = null
+        rule.setContent { Box(Modifier.size(300.dp)) { @{35:PressableCard}({ n++ }) { Box(Modifier.size(100.dp).semantics { contentDescription = "p" }.onGloballyPositioned { c = it }) } } }
+        val node = rule.onNodeWithContentDescription("p"); node.performTouchInput { down(center) }; rule.waitForIdle(); rule.mainClock.advanceTimeBy(1000); rule.waitForIdle(); val pressed = c!!.boundsInRoot().width
+        node.performTouchInput { up() }; rule.waitForIdle(); rule.mainClock.advanceTimeBy(1000); rule.waitForIdle(); out("fix press: pressed=$pressed after=${c!!.boundsInRoot().width} clicks=$n"); assertEquals(1, n); assertEquals(95f, pressed) }
+    @Test fun fixService() { val s = org.robolectric.Robolectric.buildService(@{28:RecordingService}::class.java).create().get()
+        fun kids() = s.lifecycleScope.coroutineContext[Job]!!.children.count()
+        s.onStartCommand(null, 0, 1); s.onStartCommand(null, 0, 2); org.robolectric.shadows.ShadowLooper.idleMainLooper(); assertEquals(1, kids())
+        out("fix service jobs=${kids()} start without permission=${@{28:startRecording}(ctx)}") }
+}

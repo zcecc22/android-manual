@@ -1,0 +1,10 @@
+<!-- res/xml/data_extraction_rules.xml -->
+<data-extraction-rules>
+    <cloud-backup disableIfNoEncryptionCapabilities="true">
+        <exclude domain="file" path="keys/" />
+        <exclude domain="database" path="cache.db" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="file" path="keys/" />
+    </device-transfer>
+</data-extraction-rules>

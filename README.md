@@ -149,6 +149,10 @@ Results are shown as `// =>` comments, and printed output as `// prints:`. Code 
 - **Run:** the results shown, on the JVM or on Robolectric's Android 17. So were many of the behaviours described in the text, such as what recomposes, what survives a restored state, what a worker returns, and how two panes behave.
 - **Not run:** nothing was tried on a device or an emulator. What the manual says about process death by the system, permission and biometric dialogs, notifications on the screen, Doze, the Keystore hardware, frame times and the store comes from the official documentation. So do most `adb` commands.
 
+### Checking the examples
+
+`tools/check.sh` compiles the examples as an Android project, runs them under Robolectric, compares the results with the comments, repeats the behaviour tests in `tools/behaviours`, and builds a release with R8. It runs on Linux and needs Python 3, curl and an Android SDK with platform 37.2 and build tools 37.0.0. The same script runs on every push. Lint, signing and the build file snippets were checked by hand, and aren't part of it.
+
 ---
 
 ## The five-minute version

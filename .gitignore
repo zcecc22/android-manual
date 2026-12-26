@@ -1,0 +1,11 @@
+tools/.work/
+__pycache__/
+tools/project/.gradle/
+tools/project/.kotlin/
+tools/project/build/
+tools/project/app/build/
+tools/project/app/schemas/
+tools/project/app/src/main/kotlin/gen/
+tools/project/app/src/main/kotlin/gen-neg/
+tools/project/app/src/test/kotlin/gen/
+tools/project/app/src/test/kotlin/hand/
